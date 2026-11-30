@@ -1,17 +1,20 @@
 const express = require('express');
 const multer = require('multer');
+const cloudinary = require('cloudinary').v2;
 const fs = require('fs/promises');
 const path = require('path');
 const crypto = require('crypto');
+const store = require('./store');
 
-const ROOT = __dirname;
-const DATA_DIR = path.join(ROOT, 'data');
-const PUBLIC_DIR = path.join(ROOT, 'public');
-const SHOP_FILE = path.join(DATA_DIR, 'shop.json');
-const PRODUCTS_FILE = path.join(DATA_DIR, 'products.json');
-const ORDERS_FILE = path.join(DATA_DIR, 'orders.json');
+const PUBLIC_DIR = path.join(__dirname, 'public');
+const SHOP_KEY = 'shop';
+const PRODUCTS_KEY = 'products';
+const ORDERS_KEY = 'orders';
 const PORT = Number(process.env.PORT) || 3000;
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'emilio2026';
+const USE_CLOUDINARY = Boolean(process.env.CLOUDINARY_URL);
+
+if (USE_CLOUDINARY) cloudinary.config({ secure: true });
 
 const app = express();
 
@@ -23,31 +26,8 @@ app.use('/api', (req, res, next) => {
   next();
 });
 
-let writeQueue = Promise.resolve();
-
-async function readJson(file, fallback) {
-  try {
-    const raw = await fs.readFile(file, 'utf8');
-    return JSON.parse(raw);
-  } catch (error) {
-    if (error.code === 'ENOENT') {
-      await saveJson(file, fallback);
-      return fallback;
-    }
-    throw error;
-  }
-}
-
-function saveJson(file, data) {
-  const operation = writeQueue.then(async () => {
-    await fs.mkdir(path.dirname(file), { recursive: true });
-    const temp = `${file}.${process.pid}.tmp`;
-    await fs.writeFile(temp, JSON.stringify(data, null, 2), 'utf8');
-    await fs.rename(temp, file);
-  });
-  writeQueue = operation.catch(() => {});
-  return operation;
-}
+const readJson = store.readJson;
+const saveJson = store.saveJson;
 
 function slugify(value) {
   return String(value || '')
@@ -146,7 +126,16 @@ function requireAdmin(req, res, next) {
   next();
 }
 
-const storage = multer.diskStorage({
+function safeBase(originalname) {
+  const extension = path.extname(originalname).toLowerCase();
+  return path.basename(originalname, extension)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9-_]/g, '-')
+    .slice(0, 40) || 'imagen';
+}
+
+const diskStorage = multer.diskStorage({
   destination(req, file, callback) {
     const isLogo = req.query.kind === 'logo';
     const directory = path.join(PUBLIC_DIR, isLogo ? 'img/logo' : 'img_productos');
@@ -156,17 +145,30 @@ const storage = multer.diskStorage({
   },
   filename(req, file, callback) {
     const extension = path.extname(file.originalname).toLowerCase();
-    const base = path.basename(file.originalname, extension)
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .replace(/[^a-zA-Z0-9-_]/g, '-')
-      .slice(0, 40);
-    callback(null, `${Date.now()}-${crypto.randomBytes(4).toString('hex')}-${base}${extension}`);
+    callback(null, `${Date.now()}-${crypto.randomBytes(4).toString('hex')}-${safeBase(file.originalname)}${extension}`);
   }
 });
 
+function uploadToCloudinary(file, kind) {
+  const folder = kind === 'logo' ? 'emilio-bags/logo' : 'emilio-bags/productos';
+  return new Promise((resolve, reject) => {
+    const stream = cloudinary.uploader.upload_stream(
+      {
+        folder,
+        public_id: `${Date.now()}-${crypto.randomBytes(4).toString('hex')}-${safeBase(file.originalname)}`,
+        resource_type: 'image'
+      },
+      (error, result) => {
+        if (error) return reject(error);
+        resolve(result.secure_url);
+      }
+    );
+    stream.end(file.buffer);
+  });
+}
+
 const upload = multer({
-  storage,
+  storage: USE_CLOUDINARY ? multer.memoryStorage() : diskStorage,
   limits: { fileSize: 8 * 1024 * 1024, files: 10 },
   fileFilter(req, file, callback) {
     if (/^image\/(png|jpe?g|webp|gif|svg\+xml)$/.test(file.mimetype)) {
@@ -178,7 +180,7 @@ const upload = multer({
 
 app.get('/api/shop', async (req, res, next) => {
   try {
-    res.json(await readJson(SHOP_FILE, {}));
+    res.json(await readJson(SHOP_KEY, {}));
   } catch (error) {
     next(error);
   }
@@ -186,7 +188,7 @@ app.get('/api/shop', async (req, res, next) => {
 
 app.get('/api/products', async (req, res, next) => {
   try {
-    const products = await readJson(PRODUCTS_FILE, []);
+    const products = await readJson(PRODUCTS_KEY, []);
     res.json(Array.isArray(products) ? products : []);
   } catch (error) {
     next(error);
@@ -195,7 +197,7 @@ app.get('/api/products', async (req, res, next) => {
 
 app.get('/api/categories', async (req, res, next) => {
   try {
-    const shop = await readJson(SHOP_FILE, {});
+    const shop = await readJson(SHOP_KEY, {});
     res.json(Array.isArray(shop.categories) ? shop.categories : []);
   } catch (error) {
     next(error);
@@ -208,9 +210,9 @@ app.get('/api/admin/check', requireAdmin, (req, res) => {
 
 app.put('/api/shop', requireAdmin, async (req, res, next) => {
   try {
-    const shop = await readJson(SHOP_FILE, {});
+    const shop = await readJson(SHOP_KEY, {});
     const updated = { ...shop, ...req.body };
-    await saveJson(SHOP_FILE, updated);
+    await saveJson(SHOP_KEY, updated);
     res.json(updated);
   } catch (error) {
     next(error);
@@ -219,7 +221,7 @@ app.put('/api/shop', requireAdmin, async (req, res, next) => {
 
 app.post('/api/categories', requireAdmin, async (req, res, next) => {
   try {
-    const shop = await readJson(SHOP_FILE, {});
+    const shop = await readJson(SHOP_KEY, {});
     const categories = Array.isArray(shop.categories) ? shop.categories : [];
     const name = String(req.body.name || '').trim();
     if (!name) return res.status(400).json({ error: 'El nombre es obligatorio' });
@@ -232,7 +234,7 @@ app.post('/api/categories', requireAdmin, async (req, res, next) => {
     if (index >= 0) categories[index] = category;
     else categories.push(category);
     shop.categories = categories;
-    await saveJson(SHOP_FILE, shop);
+    await saveJson(SHOP_KEY, shop);
     res.status(index >= 0 ? 200 : 201).json(category);
   } catch (error) {
     next(error);
@@ -241,7 +243,7 @@ app.post('/api/categories', requireAdmin, async (req, res, next) => {
 
 app.put('/api/categories/:id', requireAdmin, async (req, res, next) => {
   try {
-    const shop = await readJson(SHOP_FILE, {});
+    const shop = await readJson(SHOP_KEY, {});
     const categories = Array.isArray(shop.categories) ? shop.categories : [];
     const index = categories.findIndex((item) => item.id === req.params.id);
     if (index < 0) return res.status(404).json({ error: 'Categoría no encontrada' });
@@ -250,7 +252,7 @@ app.put('/api/categories/:id', requireAdmin, async (req, res, next) => {
       name: String(req.body.name || categories[index].name).trim(),
       icon: String(req.body.icon || categories[index].icon || '').trim()
     };
-    await saveJson(SHOP_FILE, shop);
+    await saveJson(SHOP_KEY, shop);
     res.json(categories[index]);
   } catch (error) {
     next(error);
@@ -259,9 +261,9 @@ app.put('/api/categories/:id', requireAdmin, async (req, res, next) => {
 
 app.delete('/api/categories/:id', requireAdmin, async (req, res, next) => {
   try {
-    const shop = await readJson(SHOP_FILE, {});
+    const shop = await readJson(SHOP_KEY, {});
     shop.categories = (shop.categories || []).filter((item) => item.id !== req.params.id);
-    await saveJson(SHOP_FILE, shop);
+    await saveJson(SHOP_KEY, shop);
     res.status(204).end();
   } catch (error) {
     next(error);
@@ -270,11 +272,11 @@ app.delete('/api/categories/:id', requireAdmin, async (req, res, next) => {
 
 app.post('/api/products', requireAdmin, async (req, res, next) => {
   try {
-    const products = await readJson(PRODUCTS_FILE, []);
+    const products = await readJson(PRODUCTS_KEY, []);
     const product = normalizeProduct(req.body);
     if (!product.name) return res.status(400).json({ error: 'El nombre es obligatorio' });
     products.unshift(product);
-    await saveJson(PRODUCTS_FILE, products);
+    await saveJson(PRODUCTS_KEY, products);
     res.status(201).json(product);
   } catch (error) {
     next(error);
@@ -283,12 +285,12 @@ app.post('/api/products', requireAdmin, async (req, res, next) => {
 
 app.put('/api/products/:id', requireAdmin, async (req, res, next) => {
   try {
-    const products = await readJson(PRODUCTS_FILE, []);
+    const products = await readJson(PRODUCTS_KEY, []);
     const index = products.findIndex((item) => item.id === req.params.id);
     if (index < 0) return res.status(404).json({ error: 'Producto no encontrado' });
     const product = normalizeProduct(req.body, products[index]);
     products[index] = product;
-    await saveJson(PRODUCTS_FILE, products);
+    await saveJson(PRODUCTS_KEY, products);
     res.json(product);
   } catch (error) {
     next(error);
@@ -297,10 +299,10 @@ app.put('/api/products/:id', requireAdmin, async (req, res, next) => {
 
 app.delete('/api/products/:id', requireAdmin, async (req, res, next) => {
   try {
-    const products = await readJson(PRODUCTS_FILE, []);
+    const products = await readJson(PRODUCTS_KEY, []);
     const filtered = products.filter((item) => item.id !== req.params.id);
     if (filtered.length === products.length) return res.status(404).json({ error: 'Producto no encontrado' });
-    await saveJson(PRODUCTS_FILE, filtered);
+    await saveJson(PRODUCTS_KEY, filtered);
     res.status(204).end();
   } catch (error) {
     next(error);
@@ -309,7 +311,7 @@ app.delete('/api/products/:id', requireAdmin, async (req, res, next) => {
 
 app.get('/api/orders', requireAdmin, async (req, res, next) => {
   try {
-    const orders = await readJson(ORDERS_FILE, []);
+    const orders = await readJson(ORDERS_KEY, []);
     res.json(Array.isArray(orders) ? orders : []);
   } catch (error) {
     next(error);
@@ -319,7 +321,7 @@ app.get('/api/orders', requireAdmin, async (req, res, next) => {
 app.post('/api/orders', async (req, res, next) => {
   try {
     const result = await withOrderLock(async () => {
-      const orders = await readJson(ORDERS_FILE, []);
+      const orders = await readJson(ORDERS_KEY, []);
       const clientOrderId = String(req.body.clientOrderId || '').trim().slice(0, 100);
       if (clientOrderId) {
         const existing = orders.find((order) => order.clientOrderId === clientOrderId);
@@ -329,7 +331,7 @@ app.post('/api/orders', async (req, res, next) => {
       const rawItems = Array.isArray(req.body.items) ? req.body.items : [];
       if (!rawItems.length) throw httpError('El carrito está vacío', 400);
 
-      const products = await readJson(PRODUCTS_FILE, []);
+      const products = await readJson(PRODUCTS_KEY, []);
       const items = rawItems.map((raw) => {
         const id = String(raw.id || '');
         const product = products.find((entry) => entry.id === id);
@@ -372,9 +374,9 @@ app.post('/api/orders', async (req, res, next) => {
         stockDeducted: items.some((item) => item.tracked)
       };
 
-      await saveJson(PRODUCTS_FILE, products);
+      await saveJson(PRODUCTS_KEY, products);
       orders.unshift(order);
-      await saveJson(ORDERS_FILE, orders);
+      await saveJson(ORDERS_KEY, orders);
       return { order, duplicate: false };
     });
     res.status(result.duplicate ? 200 : 201).json(result);
@@ -383,10 +385,16 @@ app.post('/api/orders', async (req, res, next) => {
   }
 });
 
-app.post('/api/upload', requireAdmin, upload.array('images', 10), (req, res) => {
-  const isLogo = req.query.kind === 'logo';
-  const urls = req.files.map((file) => `${isLogo ? '/img/logo' : '/img_productos'}/${file.filename}`);
-  res.json({ urls });
+app.post('/api/upload', requireAdmin, upload.array('images', 10), async (req, res, next) => {
+  try {
+    const isLogo = req.query.kind === 'logo';
+    const urls = USE_CLOUDINARY
+      ? await Promise.all(req.files.map((file) => uploadToCloudinary(file, isLogo ? 'logo' : 'productos')))
+      : req.files.map((file) => `${isLogo ? '/img/logo' : '/img_productos'}/${file.filename}`);
+    res.json({ urls });
+  } catch (error) {
+    next(error);
+  }
 });
 
 app.use('/api', (req, res) => {
