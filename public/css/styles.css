@@ -469,7 +469,7 @@ p { margin: 0 0 12px; color: var(--muted); }
 .modal-content { display: grid; grid-template-columns: 1fr 1fr; gap: 34px; padding: 34px; }
 
 .modal-gallery { display: grid; gap: 12px; }
-.modal-gallery img { width: 100%; aspect-ratio: 4 / 5; object-fit: contain; border-radius: 18px; background: var(--soft); }
+.modal-gallery img { width: 100%; aspect-ratio: 1 / 1; object-fit: cover; border-radius: 18px; background: var(--soft); }
 
 .modal-detail h2 { font-size: 2rem; }
 .modal-price { display: flex; align-items: baseline; gap: 10px; margin-bottom: 18px; }
