@@ -111,7 +111,9 @@ p { margin: 0 0 12px; color: var(--muted); }
 
 .brand { display: flex; align-items: center; gap: 10px; }
 
-.brand img { width: 42px; height: 42px; object-fit: contain; }
+.brand img { width: 48px; height: 48px; object-fit: contain; }
+
+.brand-copy { display: flex; flex-direction: column; line-height: 1.15; }
 
 .brand-name {
   font-family: Georgia, "Times New Roman", serif;
@@ -121,6 +123,14 @@ p { margin: 0 0 12px; color: var(--muted); }
 }
 
 .brand-name em { color: var(--accent); font-style: italic; }
+
+.brand-tagline {
+  font-size: 0.62rem;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--muted);
+  white-space: nowrap;
+}
 
 .nav-links { display: flex; gap: 26px; font-size: 0.9rem; }
 
@@ -651,7 +661,9 @@ p { margin: 0 0 12px; color: var(--muted); }
   .container { width: min(100% - 28px, 1180px); }
   .topbar-inner { gap: 12px; flex-wrap: wrap; font-size: 0.64rem; }
   .nav { min-height: 64px; }
+  .brand img { width: 40px; height: 40px; }
   .brand-name { font-size: 0.85rem; }
+  .brand-tagline { font-size: 0.54rem; }
   .admin-link { display: none; }
   .cart-button { padding: 8px 11px; }
   .hero { padding: 44px 0 38px; }
