@@ -637,6 +637,11 @@ p { margin: 0 0 12px; color: var(--muted); }
 .admin-preview > div { display: grid; gap: 5px; justify-items: center; }
 .admin-preview button { border: 0; background: none; color: var(--accent-dark); font-size: 0.72rem; text-decoration: underline; }
 
+.admin-cloud-gallery { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; padding: 10px; border: 1px dashed var(--line); border-radius: 12px; max-height: 260px; overflow-y: auto; }
+.admin-cloud-gallery .cloud-thumb { padding: 0; border: 2px solid transparent; border-radius: 12px; background: none; cursor: pointer; }
+.admin-cloud-gallery .cloud-thumb:hover, .admin-cloud-gallery .cloud-thumb:focus-visible { border-color: var(--accent); }
+.admin-cloud-gallery .cloud-thumb img { width: 78px; height: 78px; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); display: block; }
+
 .admin-table-wrap { overflow-x: auto; }
 .admin-table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
 .admin-table th, .admin-table td { text-align: left; padding: 11px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }

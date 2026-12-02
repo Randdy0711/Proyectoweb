@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Admin | EMILIO BAGS</title>
   <link rel="icon" href="/img/logo/emilio-bags.png?v=3" type="image/png" />
-  <link rel="stylesheet" href="/css/styles.css?v=8" />
+  <link rel="stylesheet" href="/css/styles.css?v=9" />
 </head>
 <body>
   <div id="loginView" class="container admin-login">
@@ -58,6 +58,12 @@
           <label class="admin-check"><input name="active" type="checkbox" checked /> Visible en tienda</label>
           <label class="admin-check"><input name="featured" type="checkbox" /> Destacado</label>
           <label class="admin-field full">Fotos del producto<input id="productImages" type="file" accept="image/*" multiple /></label>
+          <label class="admin-field full">Agregar foto por URL<input id="imageUrlInput" type="url" placeholder="https://res.cloudinary.com/..." /></label>
+          <div class="admin-actions full">
+            <button id="addImageUrlButton" class="btn btn-outline" type="button">Agregar URL</button>
+            <button id="browseCloudButton" class="btn btn-outline" type="button">Elegir de la nube</button>
+          </div>
+          <div id="cloudGallery" class="admin-cloud-gallery full" hidden></div>
           <div id="imagePreview" class="admin-preview full"></div>
           <div class="admin-actions full">
             <button class="btn btn-dark" type="submit">Guardar producto</button>
@@ -151,6 +157,6 @@
     </section>
   </div>
 
-  <script src="/js/admin.js?v=7" defer></script>
+  <script src="/js/admin.js?v=8" defer></script>
 </body>
 </html>

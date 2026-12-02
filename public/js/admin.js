@@ -152,11 +152,25 @@ function renderPreview() {
     <div><img src="${escapeHtml(image)}" alt="Vista previa ${index + 1}" /><button type="button" data-remove-image="${index}">Quitar</button></div>`).join('');
 }
 
+function renderCloudGallery(images) {
+  const gallery = byId('cloudGallery');
+  gallery.hidden = false;
+  gallery.innerHTML = images.length
+    ? images.map((image) => `
+        <button type="button" class="cloud-thumb" data-cloud-url="${escapeHtml(image.url)}" title="Usar esta imagen">
+          <img src="${escapeHtml(image.url)}" alt="" />
+        </button>`).join('')
+    : '<p class="admin-msg">No hay imágenes en la nube todavía.</p>';
+}
+
 function resetProductForm() {
   const form = byId('productForm');
   form.reset();
   form.elements.id.value = '';
   pendingImages = [];
+  byId('imageUrlInput').value = '';
+  byId('cloudGallery').hidden = true;
+  byId('cloudGallery').innerHTML = '';
   byId('productFormTitle').textContent = 'Nuevo producto';
   setMessage('productMessage', '');
   renderPreview();
@@ -195,6 +209,8 @@ async function editProduct(id) {
   form.elements.active.checked = product.active !== false;
   form.elements.featured.checked = Boolean(product.featured);
   pendingImages = [...(product.images || [])];
+  byId('imageUrlInput').value = '';
+  byId('cloudGallery').hidden = true;
   byId('productFormTitle').textContent = `Editar: ${product.name}`;
   renderPreview();
   form.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -270,8 +286,47 @@ function bindEvents() {
     renderPreview();
   });
 
+  byId('addImageUrlButton').addEventListener('click', () => {
+    const input = byId('imageUrlInput');
+    const url = input.value.trim();
+    if (!url) return;
+    if (!pendingImages.includes(url)) pendingImages.push(url);
+    input.value = '';
+    renderPreview();
+    setMessage('productMessage', 'Imagen agregada por URL. Recuerda guardar el producto.');
+  });
+
+  byId('browseCloudButton').addEventListener('click', async () => {
+    try {
+      setMessage('productMessage', 'Buscando imágenes en la nube...');
+      const data = await api('/api/cloudinary/images');
+      if (!data.configured) {
+        setMessage('productMessage', 'Cloudinary no está configurado en el servidor.');
+        byId('cloudGallery').hidden = true;
+        return;
+      }
+      renderCloudGallery(data.images || []);
+      setMessage('productMessage', `${(data.images || []).length} imagen(es) encontrada(s) en la nube.`);
+    } catch (error) {
+      setMessage('productMessage', error.message);
+    }
+  });
+
+  byId('cloudGallery').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-cloud-url]');
+    if (!button) return;
+    const url = button.dataset.cloudUrl;
+    if (url && !pendingImages.includes(url)) pendingImages.push(url);
+    renderPreview();
+    byId('cloudGallery').hidden = true;
+    setMessage('productMessage', 'Imagen agregada desde la nube. Recuerda guardar el producto.');
+  });
+
   byId('productForm').addEventListener('submit', async (event) => {
     event.preventDefault();
+    if (!pendingImages.length && !window.confirm('Este producto no tiene fotos. ¿Deseas guardarlo sin imagen?')) {
+      return;
+    }
     const form = event.currentTarget;
     const data = new FormData(form);
     const id = String(data.get('id') || '');

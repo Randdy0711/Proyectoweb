@@ -1,6 +1,5 @@
 const express = require('express');
 const multer = require('multer');
-const cloudinary = require('cloudinary').v2;
 const fs = require('fs/promises');
 const path = require('path');
 const crypto = require('crypto');
@@ -12,7 +11,16 @@ const PRODUCTS_KEY = 'products';
 const ORDERS_KEY = 'orders';
 const PORT = Number(process.env.PORT) || 3000;
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'emilio2026';
-const USE_CLOUDINARY = Boolean(process.env.CLOUDINARY_URL);
+
+const CLOUDINARY_URL = String(process.env.CLOUDINARY_URL || '').trim();
+const CLOUDINARY_URL_VALID = /^cloudinary:\/\/[^\s@]+@[^\s]+$/.test(CLOUDINARY_URL);
+if (CLOUDINARY_URL && !CLOUDINARY_URL_VALID) {
+  console.warn('CLOUDINARY_URL con formato inválido; se ignora y se usará almacenamiento local.');
+  delete process.env.CLOUDINARY_URL;
+}
+
+const cloudinary = require('cloudinary').v2;
+const USE_CLOUDINARY = CLOUDINARY_URL_VALID;
 
 if (USE_CLOUDINARY) cloudinary.config({ secure: true });
 
@@ -392,6 +400,30 @@ app.post('/api/upload', requireAdmin, upload.array('images', 10), async (req, re
       ? await Promise.all(req.files.map((file) => uploadToCloudinary(file, isLogo ? 'logo' : 'productos')))
       : req.files.map((file) => `${isLogo ? '/img/logo' : '/img_productos'}/${file.filename}`);
     res.json({ urls });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.get('/api/cloudinary/images', requireAdmin, async (req, res, next) => {
+  try {
+    if (!USE_CLOUDINARY) {
+      return res.json({ configured: false, images: [] });
+    }
+    const result = await cloudinary.api.resources({
+      type: 'upload',
+      prefix: 'emilio-bags/',
+      max_results: 100,
+      direction: 'desc'
+    });
+    const images = (result.resources || []).map((item) => ({
+      public_id: item.public_id,
+      url: item.secure_url || item.url,
+      created_at: item.created_at,
+      format: item.format,
+      bytes: item.bytes
+    }));
+    res.json({ configured: true, images });
   } catch (error) {
     next(error);
   }
