@@ -8,6 +8,10 @@ const FILES = {
   products: path.join(DATA_DIR, 'products.json'),
   orders: path.join(DATA_DIR, 'orders.json')
 };
+const SEED_FILES = {
+  shop: FILES.shop,
+  products: FILES.products
+};
 
 const connectionString = process.env.DATABASE_URL;
 const pool = connectionString
@@ -90,4 +94,31 @@ function saveJson(key, data) {
   return operation;
 }
 
-module.exports = { readJson, saveJson };
+function usingDatabase() {
+  return Boolean(pool);
+}
+
+async function seedDatabase() {
+  if (!pool) return;
+  await init();
+  for (const [key, file] of Object.entries(SEED_FILES)) {
+    const existing = await pool.query('SELECT 1 FROM store_data WHERE id = $1', [key]);
+    if (existing.rows.length) continue;
+    let seed;
+    try {
+      seed = JSON.parse(await fs.readFile(file, 'utf8'));
+    } catch (error) {
+      if (error.code === 'ENOENT') continue;
+      throw error;
+    }
+    await pool.query(
+      `INSERT INTO store_data (id, value, updated_at)
+       VALUES ($1, $2::jsonb, now())
+       ON CONFLICT (id) DO NOTHING`,
+      [key, JSON.stringify(seed)]
+    );
+    console.log(`Datos iniciales cargados en Postgres: ${key}`);
+  }
+}
+
+module.exports = { readJson, saveJson, seedDatabase, usingDatabase };

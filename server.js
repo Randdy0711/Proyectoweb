@@ -36,6 +36,8 @@ app.use('/api', (req, res, next) => {
 
 const readJson = store.readJson;
 const saveJson = store.saveJson;
+const seedDatabase = store.seedDatabase;
+const usingDatabase = store.usingDatabase;
 
 function slugify(value) {
   return String(value || '')
@@ -97,10 +99,10 @@ function httpError(message, statusCode) {
   return error;
 }
 
-let orderQueue = Promise.resolve();
-function withOrderLock(task) {
-  const result = orderQueue.then(task);
-  orderQueue = result.catch(() => {});
+let dataQueue = Promise.resolve();
+function withDataLock(task) {
+  const result = dataQueue.then(task);
+  dataQueue = result.catch(() => {});
   return result;
 }
 
@@ -280,11 +282,14 @@ app.delete('/api/categories/:id', requireAdmin, async (req, res, next) => {
 
 app.post('/api/products', requireAdmin, async (req, res, next) => {
   try {
-    const products = await readJson(PRODUCTS_KEY, []);
-    const product = normalizeProduct(req.body);
-    if (!product.name) return res.status(400).json({ error: 'El nombre es obligatorio' });
-    products.unshift(product);
-    await saveJson(PRODUCTS_KEY, products);
+    const product = await withDataLock(async () => {
+      const products = await readJson(PRODUCTS_KEY, []);
+      const created = normalizeProduct(req.body);
+      if (!created.name) throw httpError('El nombre es obligatorio', 400);
+      products.unshift(created);
+      await saveJson(PRODUCTS_KEY, products);
+      return created;
+    });
     res.status(201).json(product);
   } catch (error) {
     next(error);
@@ -293,12 +298,15 @@ app.post('/api/products', requireAdmin, async (req, res, next) => {
 
 app.put('/api/products/:id', requireAdmin, async (req, res, next) => {
   try {
-    const products = await readJson(PRODUCTS_KEY, []);
-    const index = products.findIndex((item) => item.id === req.params.id);
-    if (index < 0) return res.status(404).json({ error: 'Producto no encontrado' });
-    const product = normalizeProduct(req.body, products[index]);
-    products[index] = product;
-    await saveJson(PRODUCTS_KEY, products);
+    const product = await withDataLock(async () => {
+      const products = await readJson(PRODUCTS_KEY, []);
+      const index = products.findIndex((item) => item.id === req.params.id);
+      if (index < 0) throw httpError('Producto no encontrado', 404);
+      const updated = normalizeProduct(req.body, products[index]);
+      products[index] = updated;
+      await saveJson(PRODUCTS_KEY, products);
+      return updated;
+    });
     res.json(product);
   } catch (error) {
     next(error);
@@ -307,10 +315,12 @@ app.put('/api/products/:id', requireAdmin, async (req, res, next) => {
 
 app.delete('/api/products/:id', requireAdmin, async (req, res, next) => {
   try {
-    const products = await readJson(PRODUCTS_KEY, []);
-    const filtered = products.filter((item) => item.id !== req.params.id);
-    if (filtered.length === products.length) return res.status(404).json({ error: 'Producto no encontrado' });
-    await saveJson(PRODUCTS_KEY, filtered);
+    await withDataLock(async () => {
+      const products = await readJson(PRODUCTS_KEY, []);
+      const filtered = products.filter((item) => item.id !== req.params.id);
+      if (filtered.length === products.length) throw httpError('Producto no encontrado', 404);
+      await saveJson(PRODUCTS_KEY, filtered);
+    });
     res.status(204).end();
   } catch (error) {
     next(error);
@@ -328,7 +338,7 @@ app.get('/api/orders', requireAdmin, async (req, res, next) => {
 
 app.post('/api/orders', async (req, res, next) => {
   try {
-    const result = await withOrderLock(async () => {
+    const result = await withDataLock(async () => {
       const orders = await readJson(ORDERS_KEY, []);
       const clientOrderId = String(req.body.clientOrderId || '').trim().slice(0, 100);
       if (clientOrderId) {
@@ -429,6 +439,25 @@ app.get('/api/cloudinary/images', requireAdmin, async (req, res, next) => {
   }
 });
 
+app.get('/api/health', async (req, res) => {
+  try {
+    const products = await readJson(PRODUCTS_KEY, []);
+    const shop = await readJson(SHOP_KEY, {});
+    res.json({
+      ok: true,
+      storage: usingDatabase() ? 'db' : 'file',
+      products: Array.isArray(products) ? products.length : 0,
+      shopSeeded: Boolean(shop && Object.keys(shop).length)
+    });
+  } catch (error) {
+    res.status(500).json({
+      ok: false,
+      storage: usingDatabase() ? 'db' : 'file',
+      error: error.message
+    });
+  }
+});
+
 app.use('/api', (req, res) => {
   res.status(404).json({ error: 'Ruta no encontrada' });
 });
@@ -447,7 +476,19 @@ app.use((error, req, res, next) => {
   res.status(500).json({ error: 'Error interno del servidor' });
 });
 
-app.listen(PORT, () => {
-  console.log(`EMILIO BAGS en http://localhost:${PORT}`);
-  console.log(`Admin: http://localhost:${PORT}/admin`);
-});
+async function start() {
+  console.log(usingDatabase()
+    ? 'Almacenamiento: Postgres (persistente)'
+    : 'Almacenamiento: archivos locales (temporal en Render)');
+  try {
+    await seedDatabase();
+  } catch (error) {
+    console.error('No se pudo sembrar la base de datos:', error.message);
+  }
+  app.listen(PORT, () => {
+    console.log(`EMILIO BAGS en http://localhost:${PORT}`);
+    console.log(`Admin: http://localhost:${PORT}/admin`);
+  });
+}
+
+start();
